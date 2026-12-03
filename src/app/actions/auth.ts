@@ -1,5 +1,13 @@
 'use server'
 
+
+
+import {
+  createClient as createCpfAdminClient,
+  AuthError as CpfAuthError,
+} from '@supabase/supabase-js'
+import { headers as cpfHeaders } from 'next/headers'
+
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
@@ -15,7 +23,27 @@ export async function login(formData: FormData): Promise<ActionResult | void> {
 
   try {
     const supabase = await createClient()
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+    const identidadeCPF = await resolverEmailLoginCPF(email)
+
+    let { data, error } = identidadeCPF
+      ? await supabase.auth.signInWithPassword({
+          email: identidadeCPF.email,
+          password,
+        })
+      : {
+          data: { user: null, session: null },
+          error: new CpfAuthError('Invalid login credentials', 400),
+        }
+
+    if (
+      identidadeCPF?.alunoId &&
+      data.user &&
+      data.user.id !== identidadeCPF.alunoId
+    ) {
+      await supabase.auth.signOut({ scope: 'local' })
+      data = { user: null, session: null }
+      error = new CpfAuthError('Invalid login credentials', 400)
+    }
     if (error || !data.user) return { error: 'Credenciais inválidas.' }
 
     const { data: profile } = await supabase
@@ -92,4 +120,161 @@ export async function register(formData: FormData): Promise<ActionResult> {
   }
 
   return { success: 'Conta criada! Faça login.' }
+}
+
+// ======================================================
+// SENAI MT - AUTENTICACAO ALTERNATIVA POR CPF
+// ======================================================
+
+type IdentidadeLoginCPF = {
+  email: string
+  alunoId?: string
+}
+
+const tentativasCPF = new Map<
+  string,
+  { quantidade: number; expira: number }
+>()
+
+function permitirTentativaCPF(
+  chave: string,
+  limite: number
+): boolean {
+  const agora = Date.now()
+
+  for (const [id, item] of tentativasCPF) {
+    if (item.expira <= agora) {
+      tentativasCPF.delete(id)
+    }
+  }
+
+  const atual = tentativasCPF.get(chave)
+
+  if (!atual) {
+    if (tentativasCPF.size >= 10000) {
+      return false
+    }
+
+    tentativasCPF.set(chave, {
+      quantidade: 1,
+      expira: agora + 5 * 60 * 1000,
+    })
+
+    return true
+  }
+
+  if (atual.quantidade >= limite) {
+    return false
+  }
+
+  atual.quantidade += 1
+
+  return true
+}
+
+async function resolverEmailLoginCPF(
+  identificador: string
+): Promise<IdentidadeLoginCPF | null> {
+  try {
+    if (typeof identificador !== 'string') {
+      return null
+    }
+
+    const valor = identificador.trim()
+
+    if (!valor || valor.length > 254) {
+      return null
+    }
+
+    // Preserva o login tradicional por e-mail.
+    if (valor.includes('@')) {
+      return { email: valor }
+    }
+
+    // Aceita CPF com ou sem pontuacao.
+    if (!/^[\d.\-\s]+$/.test(valor)) {
+      return null
+    }
+
+    const cpf = valor.replace(/\D/g, '')
+
+    if (!/^\d{11}$/.test(cpf)) {
+      return null
+    }
+
+    // Protecao adicional por instancia do servidor.
+    const h = await cpfHeaders()
+
+    const ip =
+      h.get('x-vercel-forwarded-for')
+        ?.split(',')[0]?.trim() || 'local'
+
+    if (!permitirTentativaCPF('ip:' + ip, 100)) {
+      return null
+    }
+
+    if (!permitirTentativaCPF('cpf:' + cpf, 10)) {
+      return null
+    }
+
+    const cpfFormatado = cpf.replace(
+      /(\d{3})(\d{3})(\d{3})(\d{2})/,
+      '$1.$2.$3-$4'
+    )
+
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+
+    if (!url || !key) {
+      return null
+    }
+
+    // Cliente administrativo exclusivo do servidor.
+    const admin = createCpfAdminClient(url, key, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+    })
+
+    // Localiza o aluno pelo CPF cadastrado.
+    const { data: documento, error: erroDocumento } =
+      await admin
+        .from('alunos_documentos')
+        .select('aluno_id')
+        .in('cpf', [cpf, cpfFormatado])
+        .maybeSingle()
+
+    if (
+      erroDocumento ||
+      !documento ||
+      typeof documento.aluno_id !== 'string'
+    ) {
+      return null
+    }
+
+    // Localiza a conta real no Supabase Auth.
+    const { data: conta, error: erroConta } =
+      await admin.auth.admin.getUserById(
+        documento.aluno_id
+      )
+
+    if (
+      erroConta ||
+      !conta.user?.email ||
+      conta.user.id !== documento.aluno_id
+    ) {
+      return null
+    }
+
+    return {
+      email: conta.user.email,
+      alunoId: documento.aluno_id,
+    }
+
+  } catch {
+    // Nao revela se um CPF existe no sistema.
+    return null
+  }
 }

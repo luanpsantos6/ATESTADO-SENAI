@@ -24,14 +24,14 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
     <>
       <form action={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">E-mail ou CPF</label>
           <input
             name="email"
-            type="email"
+            type="text"
             required
-            autoComplete="email"
+            autoComplete="username"
             className={inputClass}
-            placeholder="seu@email.com"
+            placeholder="Digite seu e-mail ou CPF"
           />
         </div>
         <div>
