@@ -13,6 +13,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { friendlyError } from '@/lib/env'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { normalizarCPF, validarCPF } from '@/lib/cpf'
 
 export type ActionResult = { error?: string; success?: string }
 
@@ -52,7 +53,7 @@ export async function login(formData: FormData): Promise<ActionResult | void> {
       .eq('id', data.user.id)
       .single()
 
-    if (profile && !profile.active) {
+    if (!profile || profile.active !== true) {
       await supabase.auth.signOut()
       return { error: 'Usuário desativado. Contate o administrador.' }
     }
@@ -76,50 +77,225 @@ export async function logout() {
   redirect('/login')
 }
 
-// Cadastro público: o usuário escolhe Aluno ou Professor. 'admin' NUNCA é aceito aqui.
-export async function register(formData: FormData): Promise<ActionResult> {
-  const full_name = String(formData.get('full_name') ?? '').trim()
-  const email = String(formData.get('email') ?? '').trim().toLowerCase()
-  const password = String(formData.get('password') ?? '')
-  const tipo = String(formData.get('tipo') ?? 'aluno')
-  const role = tipo === 'professor' ? 'professor' : 'aluno'
+// Cadastro publico sujeito a verificacao administrativa.
+export async function register(
+  formData: FormData
+): Promise<ActionResult> {
 
-  if (!full_name || !email || password.length < 6) {
-    return { error: 'Preencha nome, e-mail e senha (mínimo 6 caracteres).' }
+  const full_name = String(
+    formData.get('full_name') ?? ''
+  ).trim()
+
+  const email = String(
+    formData.get('email') ?? ''
+  ).trim().toLowerCase()
+
+  const cpfOriginal = String(
+    formData.get('cpf') ?? ''
+  ).trim()
+
+  const cpf = normalizarCPF(cpfOriginal)
+
+  const password = String(
+    formData.get('password') ?? ''
+  )
+
+  const tipo = String(
+    formData.get('tipo') ?? 'aluno'
+  )
+
+  const mensagemGenerica =
+    'Não foi possível concluir o cadastro. ' +
+    'Verifique os dados ou procure a administração.'
+
+  if (
+    full_name.length < 3 ||
+    full_name.length > 200
+  ) {
+    return {
+      error: 'Informe seu nome completo.',
+    }
+  }
+
+  if (
+    cpfOriginal.length > 20 ||
+    !/^[\d.\-\s]+$/.test(cpfOriginal) ||
+    !validarCPF(cpf)
+  ) {
+    return {
+      error: 'Informe um CPF válido.',
+    }
+  }
+
+  if (
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return {
+      error: 'Informe um e-mail válido.',
+    }
+  }
+
+  if (
+    password.length < 8 ||
+    password.length > 128
+  ) {
+    return {
+      error: 'A senha deve possuir entre 8 e 128 caracteres.',
+    }
+  }
+
+  if (
+    tipo !== 'aluno' &&
+    tipo !== 'professor'
+  ) {
+    return {
+      error: 'Tipo de usuário inválido.',
+    }
   }
 
   try {
-    // Cria já confirmada e SEM enviar e-mail (evita "email rate limit exceeded")
+    // Protecao adicional por instancia.
+    const h = await cpfHeaders()
+
+    const ip =
+      h.get('x-vercel-forwarded-for')
+        ?.split(',')[0]?.trim() || 'local'
+
+    if (!permitirTentativaCPF(
+      'registro-ip:' + ip,
+      15
+    )) {
+      return {
+        error: 'Muitas tentativas. Tente novamente mais tarde.',
+      }
+    }
+
     const admin = createAdminClient()
-    const { data, error } = await admin.auth.admin.createUser({
+
+    const cpfFormatado = cpf.replace(
+      /(\d{3})(\d{3})(\d{3})(\d{2})/,
+      '$1.$2.$3-$4'
+    )
+
+    // Verifica se o CPF ja possui vinculo.
+    const {
+      data: documentoExistente,
+      error: erroConsulta,
+    } = await admin
+      .from('alunos_documentos')
+      .select('aluno_id')
+      .in('cpf', [cpf, cpfFormatado])
+      .limit(1)
+
+    if (
+      erroConsulta ||
+      documentoExistente?.length
+    ) {
+      return {
+        error: mensagemGenerica,
+      }
+    }
+
+    // Nenhum cadastro publico recebe permissoes
+    // administrativas ou de professor automaticamente.
+    const role = 'aluno'
+
+    const {
+      data,
+      error,
+    } = await admin.auth.admin.createUser({
       email,
       password,
-      email_confirm: true,
-      user_metadata: { full_name, role },
+      email_confirm: false,
+      user_metadata: {
+        full_name,
+        role,
+        requested_role: tipo,
+      },
     })
 
-    if (error) {
-      if (/already|registered|exists/i.test(error.message)) {
-        return { error: 'Já existe uma conta com este e-mail.' }
+    if (error || !data.user) {
+      return {
+        error: mensagemGenerica,
       }
-      return { error: friendlyError(error) ?? error.message }
     }
 
-    // Garante o perfil com o tipo escolhido (aluno ou professor, nunca admin)
-    const { error: profileError } = await admin
-      .from('users')
-      .upsert({ id: data.user.id, full_name, email, role, active: true }, { onConflict: 'id' })
+    const usuarioId = data.user.id
 
-    if (profileError) {
-      await admin.auth.admin.deleteUser(data.user.id)
-      return { error: `Erro ao salvar perfil: ${profileError.message}` }
+    try {
+      // Cria o perfil desativado.
+      const {
+        error: profileError,
+      } = await admin
+        .from('users')
+        .upsert(
+          {
+            id: usuarioId,
+            full_name,
+            email,
+            role,
+            active: false,
+          },
+          {
+            onConflict: 'id',
+          }
+        )
+
+      if (profileError) {
+        throw profileError
+      }
+
+      // Vincula o CPF ao usuario criado.
+      const {
+        error: cpfError,
+      } = await admin
+        .from('alunos_documentos')
+        .insert({
+          aluno_id: usuarioId,
+          cpf,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+
+      if (cpfError) {
+        throw cpfError
+      }
+
+    } catch {
+      // Remove a conta recem-criada caso o
+      // cadastro do perfil ou CPF falhe.
+      const {
+        error: rollbackError,
+      } = await admin.auth.admin.deleteUser(
+        usuarioId
+      )
+
+      if (rollbackError) {
+        console.error(
+          '[register] Falha na reversao do cadastro',
+          usuarioId
+        )
+      }
+
+      return {
+        error: mensagemGenerica,
+      }
     }
-  } catch (err) {
-    console.error('[register]', err)
-    return { error: friendlyError(err) ?? 'Não foi possível criar a conta agora.' }
+
+    return {
+      success:
+        'Cadastro realizado! Aguarde a verificação ' +
+        'e a liberação do acesso pela administração.',
+    }
+
+  } catch {
+    console.error('[register] Falha no cadastro')
+
+    return {
+      error: mensagemGenerica,
+    }
   }
-
-  return { success: 'Conta criada! Faça login.' }
 }
 
 // ======================================================

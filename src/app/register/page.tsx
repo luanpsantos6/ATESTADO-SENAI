@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { formatarCPF } from '@/lib/cpf'
 import Link from 'next/link'
 import { register } from '@/app/actions/auth'
 import AuthShell from '@/components/AuthShell'
@@ -10,6 +11,7 @@ const inputClass =
   'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 outline-none'
 
 export default function RegisterPage() {
+  const [cpf, setCpf] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
@@ -29,11 +31,35 @@ export default function RegisterPage() {
           <input name="full_name" type="text" required className={inputClass} />
         </div>
         <div>
+          <label
+            htmlFor="cpf"
+            className="block text-sm font-medium text-gray-700 mb-1"
+          >
+            CPF
+          </label>
+          <input
+            id="cpf"
+            name="cpf"
+            type="text"
+            inputMode="numeric"
+            placeholder="000.000.000-00"
+            maxLength={14}
+            value={cpf}
+            onChange={(e) => setCpf(formatarCPF(e.target.value))}
+            autoComplete="off"
+            required
+            className={inputClass}
+          />
+          <p className="text-xs text-gray-500 mt-1">
+            Você poderá utilizar seu CPF para acessar o sistema.
+          </p>
+        </div>
+        <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
           <input name="email" type="email" required className={inputClass} />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Tipo de usuário</label>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Tipo de usuário solicitado</label>
           <select name="tipo" required defaultValue="aluno" className={inputClass}>
             <option value="aluno">Aluno</option>
             <option value="professor">Professor</option>
@@ -41,13 +67,18 @@ export default function RegisterPage() {
         </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Senha</label>
-          <input name="password" type="password" required minLength={6} className={inputClass} />
+          <input name="password" type="password" required minLength={8} className={inputClass} />
         </div>
 
         {error && <div className="bg-red-50 text-red-600 text-sm p-3 rounded-lg">{error}</div>}
         {success && (
           <div className="bg-green-50 text-green-600 text-sm p-3 rounded-lg">{success}</div>
         )}
+
+        <p className="text-xs text-gray-500">
+          Seu cadastro será analisado pela administração
+          antes da liberação do acesso.
+        </p>
 
         <SubmitButton
           pendingText="Criando..."
