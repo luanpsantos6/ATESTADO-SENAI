@@ -11,7 +11,7 @@ import {
 } from '@/lib/movimentacoes'
 import AdminNovaSaida from './AdminNovaSaida'
 
-type Filtro = 'abertas' | 'retornos' | 'atrasadas' | 'todas'
+type Filtro = 'abertas' | 'retornos' | 'atrasadas' | 'definitivas' | 'todas'
 
 export default function AdminMovimentacoes({
   movimentacoes,
@@ -50,8 +50,11 @@ export default function AdminMovimentacoes({
     m => m.status === 'retornou'
   )
 
+  const definitivas = movimentacoes.filter(m => m.status === 'saida_definitiva')
+
   const atrasadas = abertas.filter(
-    m => new Date(m.retorno_previsto_em).getTime() < agora
+    m => m.retorno_previsto_em !== null &&
+      new Date(m.retorno_previsto_em).getTime() < agora
   )
 
   const lista = movimentacoes.filter(m => {
@@ -69,6 +72,8 @@ export default function AdminMovimentacoes({
       filtro === 'atrasadas' &&
       !atrasadas.some(a => a.id === m.id)
     ) return false
+
+    if (filtro === 'definitivas' && m.status !== 'saida_definitiva') return false
 
     return m.alunoNome
       .toLowerCase()
@@ -101,7 +106,7 @@ export default function AdminMovimentacoes({
 
   const indicadores = [
     {
-      titulo: 'Fora da unidade',
+      titulo: 'Saídas temporárias abertas',
       valor: abertas.length,
       cor: 'text-orange-600',
     },
@@ -116,6 +121,11 @@ export default function AdminMovimentacoes({
       cor: 'text-red-600',
     },
     {
+      titulo: 'Saídas definitivas',
+      valor: definitivas.length,
+      cor: 'text-blue-600',
+    },
+    {
       titulo: 'Movimentações',
       valor: movimentacoes.length,
       cor: 'text-blue-600',
@@ -128,7 +138,7 @@ export default function AdminMovimentacoes({
       <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h2 className="text-xl font-bold">
-            Saídas temporárias e retornos
+            Saídas e retornos
           </h2>
           <p className="text-xs text-gray-500 mt-1">
             Saídas abertas e histórico dos últimos 30 dias
@@ -138,7 +148,7 @@ export default function AdminMovimentacoes({
         <AdminNovaSaida />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {indicadores.map(i => (
           <div
             key={i.titulo}
@@ -159,6 +169,7 @@ export default function AdminMovimentacoes({
           ['abertas', `Em saída (${abertas.length})`],
           ['retornos', `Retornos (${retornos.length})`],
           ['atrasadas', `Em atraso (${atrasadas.length})`],
+          ['definitivas', `Definitivas (${definitivas.length})`],
           ['todas', `Todas (${movimentacoes.length})`],
         ] as const).map(([id, label]) => (
           <button
@@ -196,8 +207,9 @@ export default function AdminMovimentacoes({
 
       {lista.map(m => {
         const aberto = m.status === 'em_saida'
+        const definitiva = m.status === 'saida_definitiva'
 
-        const atrasado = aberto &&
+        const atrasado = aberto && m.retorno_previsto_em !== null &&
           new Date(m.retorno_previsto_em).getTime() < agora
 
         return (
@@ -218,13 +230,13 @@ export default function AdminMovimentacoes({
                   ? 'bg-red-100 text-red-700'
                   : aberto
                     ? 'bg-orange-100 text-orange-700'
-                    : 'bg-green-100 text-green-700'
+                    : definitiva ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'
               }`}>
                 {atrasado
                   ? 'Retorno em atraso'
                   : aberto
                     ? 'Fora da unidade'
-                    : 'Retornou'}
+                    : definitiva ? 'Saída definitiva' : 'Retornou'}
               </span>
             </div>
 
@@ -247,14 +259,14 @@ export default function AdminMovimentacoes({
                 <strong>
                   {m.retorno_em
                     ? formatarMovimentacao(m.retorno_em)
-                    : 'Aguardando'}
+                    : definitiva ? 'Sem retorno' : 'Aguardando'}
                 </strong>
               </div>
 
               <div>
                 <p className="text-xs text-gray-500">Tempo de ausência</p>
                 <strong>
-                  {duracaoAusencia(
+                  {definitiva ? 'Não se aplica' : duracaoAusencia(
                     m.saida_em,
                     m.retorno_em ?? new Date(agora).toISOString()
                   )}
@@ -288,7 +300,7 @@ export default function AdminMovimentacoes({
                 Ticket de saída
               </Link>
 
-              {!aberto && (
+              {m.status === 'retornou' && (
                 <Link
                   href={`/admin/atrasos/movimentacoes/${m.id}?tipo=retorno`}
                   className="border px-3 py-2 rounded-lg text-sm text-green-700"

@@ -18,24 +18,25 @@ export default function TicketMovimentacao({
   cpf: string
   turmas: string[]
 }) {
-  const retorno = tipo === 'retorno'
+  const definitiva = m.status === 'saida_definitiva'
+  const retorno = tipo === 'retorno' && m.status === 'retornou'
 
-  const vigente = m.status === 'em_saida' &&
+  const vigente = m.status === 'em_saida' && m.retorno_previsto_em !== null &&
     new Date(m.retorno_previsto_em).getTime() >= Date.now()
 
-  const titulo = retorno
+  const titulo = definitiva ? 'SAÍDA DEFINITIVA REGISTRADA' : retorno
     ? 'RETORNO REGISTRADO'
     : vigente
       ? 'SAÍDA AUTORIZADA'
       : 'REGISTRO HISTÓRICO DE SAÍDA'
 
-  const cor = retorno
+  const cor = definitiva ? 'text-blue-700' : retorno
     ? 'text-green-700'
     : vigente
       ? 'text-orange-700'
       : 'text-gray-600'
 
-  const fundo = retorno
+  const fundo = definitiva ? 'bg-blue-100' : retorno
     ? 'bg-green-100'
     : vigente
       ? 'bg-orange-100'
@@ -97,7 +98,7 @@ export default function TicketMovimentacao({
             </h2>
 
             <p className="text-sm text-gray-500 mt-2">
-              {retorno
+              {definitiva ? 'Saída antecipada autorizada, sem previsão de retorno. Registro encerrado.' : retorno
                 ? 'Retorno do aluno registrado na unidade.'
                 : vigente
                   ? 'Aluno autorizado a sair temporariamente.'
@@ -169,7 +170,7 @@ export default function TicketMovimentacao({
 
             </div>
 
-            {retorno && m.retorno_em && (
+            {retorno && m.retorno_em && m.retorno_previsto_em && (
               <div className={`p-3 rounded-lg text-sm ${
                 new Date(m.retorno_em) >
                 new Date(m.retorno_previsto_em)
@@ -204,7 +205,7 @@ export default function TicketMovimentacao({
                 Protocolo eletrônico
               </p>
               <p className="font-mono text-sm text-blue-900 font-bold break-all mt-2">
-                SENAI-{retorno ? 'RET' : 'SAI'}-{m.id.toUpperCase()}
+                SENAI-{definitiva ? 'DEF' : retorno ? 'RET' : 'SAI'}-{m.id.toUpperCase()}
               </p>
             </div>
 

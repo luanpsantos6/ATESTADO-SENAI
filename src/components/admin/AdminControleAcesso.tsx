@@ -19,7 +19,7 @@ export default function AdminControleAcesso({
 
         {[
           ['atrasos', 'Justificativas de atraso'],
-          ['movimentacoes', 'Saídas temporárias e retornos'],
+          ['movimentacoes', 'Saídas e retornos'],
         ].map(([id, titulo]) => (
           <button
             key={id}

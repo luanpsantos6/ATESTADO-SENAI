@@ -3,7 +3,7 @@ export type Movimentacao = {
   aluno_id: string
   alunoNome: string
   saida_em: string
-  retorno_previsto_em: string
+  retorno_previsto_em: string | null
   retorno_em: string | null
   motivo: string
   destino: string | null
@@ -12,10 +12,11 @@ export type Movimentacao = {
   retorno_registrado_por: string | null
   autorizadoNome: string
   retornoNome: string
-  status: 'em_saida' | 'retornou'
+  status: 'em_saida' | 'retornou' | 'saida_definitiva'
 }
 
-export function formatarMovimentacao(data: string) {
+export function formatarMovimentacao(data: string | null) {
+  if (!data) return 'Não se aplica'
   return new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
     timeStyle: 'short',

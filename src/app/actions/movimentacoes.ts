@@ -15,6 +15,11 @@ export async function autorizarSaida(formData: FormData) {
   const motivo = String(formData.get('motivo') ?? '').trim()
   const destino = String(formData.get('destino') ?? '').trim()
   const observacoes = String(formData.get('observacoes') ?? '').trim()
+  const tipo = String(formData.get('tipo_saida') ?? 'temporaria')
+  if (tipo !== 'temporaria' && tipo !== 'definitiva') {
+    return { error: 'Tipo de saída inválido.' }
+  }
+  const definitiva = tipo === 'definitiva'
   const minutos = Number(formData.get('minutos'))
 
   if (!alunoId) {
@@ -25,7 +30,7 @@ export async function autorizarSaida(formData: FormData) {
     return { error: 'Informe um motivo válido.' }
   }
 
-  if (!Number.isInteger(minutos) || minutos < 1 || minutos > 720) {
+  if (!definitiva && (!Number.isInteger(minutos) || minutos < 1 || minutos > 720)) {
     return { error: 'Informe uma duração entre 1 e 720 minutos.' }
   }
 
@@ -48,19 +53,20 @@ export async function autorizarSaida(formData: FormData) {
   }
 
   const agora = new Date()
-  const previsto = new Date(agora.getTime() + minutos * 60000)
+  const previsto = definitiva ? null : new Date(agora.getTime() + minutos * 60000)
 
   const { data, error } = await db
     .from('movimentacoes_alunos')
     .insert({
       aluno_id: alunoId,
       saida_em: agora.toISOString(),
-      retorno_previsto_em: previsto.toISOString(),
+      retorno_previsto_em: previsto?.toISOString() ?? null,
       motivo,
       destino: destino || null,
       observacoes: observacoes || null,
       autorizado_por: me.id,
-      status: 'em_saida',
+      status: definitiva ? 'saida_definitiva' : 'em_saida',
+      ...(definitiva ? { retorno_em: null, retorno_registrado_por: null } : {}),
     })
     .select('id')
     .single()

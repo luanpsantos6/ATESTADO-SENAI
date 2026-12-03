@@ -15,6 +15,7 @@ export default function AdminNovaSaida() {
   const router = useRouter()
 
   const [aberto, setAberto] = useState(false)
+  const [tipoSaida, setTipoSaida] = useState<'temporaria' | 'definitiva'>('temporaria')
   const [busca, setBusca] = useState('')
   const [alunos, setAlunos] = useState<AlunoBusca[]>([])
   const [aluno, setAluno] = useState<AlunoBusca | null>(null)
@@ -22,6 +23,7 @@ export default function AdminNovaSaida() {
   const [ocupado, setOcupado] = useState(false)
 
   function abrir() {
+    setTipoSaida('temporaria')
     setBusca('')
     setAlunos([])
     setAluno(null)
@@ -92,7 +94,7 @@ export default function AdminNovaSaida() {
         onClick={abrir}
         className="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-lg text-sm font-medium"
       >
-        + Saída temporária
+        + Registrar saída
       </button>
 
       {aberto && (
@@ -101,15 +103,15 @@ export default function AdminNovaSaida() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Autorizar saída temporária"
+            aria-label="Autorizar saída do aluno"
             className="bg-white rounded-xl shadow-xl max-w-xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4"
           >
             <h2 className="text-lg font-bold">
-              Autorizar saída temporária
+              Autorizar saída do aluno
             </h2>
 
             <p className="text-sm text-gray-500">
-              Registre a saída e a previsão de retorno do aluno.
+              Selecione a modalidade de saída do aluno.
             </p>
 
             <div className="flex gap-2">
@@ -178,6 +180,20 @@ export default function AdminNovaSaida() {
               <fieldset disabled={ocupado} className="space-y-4">
 
                 <label className="block text-sm">
+                  <span className="font-medium">Tipo de saída</span>
+                  <select
+                    name="tipo_saida"
+                    value={tipoSaida}
+                    onChange={e => setTipoSaida(e.target.value === 'definitiva' ? 'definitiva' : 'temporaria')}
+                    className={`${campo} mt-1`}
+                  >
+                    <option value="temporaria">Saída temporária — com retorno</option>
+                    <option value="definitiva">Saída antecipada definitiva — sem retorno</option>
+                  </select>
+                </label>
+
+                {tipoSaida === 'temporaria' && (
+                <label className="block text-sm">
                   <span className="font-medium">Tempo autorizado</span>
 
                   <select
@@ -197,6 +213,13 @@ export default function AdminNovaSaida() {
                     <option value="240">4 horas</option>
                   </select>
                 </label>
+                )}
+
+                {tipoSaida === 'definitiva' && (
+                  <p className="bg-blue-50 text-blue-800 p-3 rounded-lg text-sm">
+                    Saída sem retorno previsto. O registro será encerrado imediatamente.
+                  </p>
+                )}
 
                 <label className="block text-sm">
                   <span className="font-medium">Motivo da saída *</span>
